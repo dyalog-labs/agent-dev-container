@@ -2,6 +2,13 @@
 
 All notable changes to the kit are recorded here. Versions follow [Semantic Versioning](https://semver.org/): MAJOR for breaking changes to the workflow or command contracts, MINOR for new commands or hooks, PATCH for fixes that don't change behaviour. While the kit is on `0.x`, expect breaking changes between minor versions.
 
+## [Unreleased]
+
+### Added
+
+- Skills `github-issue-link` and `mantis-issue-link`, which generate a link to a pre-filled issue form for the user to review and submit. They cover the case where Claude has no access to the GitHub repository or to Mantis.
+- `validate-skills.sh`, which checks the front matter of every skill and runs the examples of the issue-link skills. Like `validate-hooks.sh`, it is not part of the installed kit.
+
 ## [0.8.0] - 2026-11-20
 
 ### Changed

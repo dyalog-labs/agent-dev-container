@@ -63,7 +63,9 @@ The hosted artifacts are visible only to members of the Dyalog organisation. Any
     │       └── crev.md                    /dyalog:crev, structured review at any stage; writes docs/reviews/<id>.md
     ├── skills/                            model-triggered skills (loaded automatically by Claude)
     │   ├── dyalog-docsearch/SKILL.md      search the local Dyalog docs corpus via `docsearch`
-    │   └── dyalog-script/SKILL.md         execute APL code via `dyalogscript`
+    │   ├── dyalog-script/SKILL.md         execute APL code via `dyalogscript`
+    │   ├── github-issue-link/SKILL.md     generate a link to a pre-filled GitHub issue
+    │   └── mantis-issue-link/SKILL.md     generate a link to a pre-filled Dyalog Mantis issue
     ├── hooks/
     │   ├── README.md                      what each hook does
     │   ├── block-dangerous-bash.sh        deny-list: force-push, --no-verify, test bypass flags, git add wildcards, writes to protected paths, reads of secret files, etc.
