@@ -67,6 +67,7 @@ The hosted artifacts are visible only to members of the Dyalog organisation. Any
     ├── hooks/
     │   ├── README.md                      what each hook does
     │   ├── block-dangerous-bash.sh        deny-list: force-push, --no-verify, test bypass flags, git add wildcards, writes to protected paths, reads of secret files, etc.
+    │   ├── check-command-files.py         helper of block-dangerous-bash.sh: finds the files and commit options in a command
     │   ├── protect-paths.sh               deny-list (writes): .env, .git/, .claude/ safety files, .mcp.json, credential dirs, CLAUDE.local.md
     │   ├── protect-reads.sh               deny-list (reads): .env, credential dirs, private keys, CLAUDE.local.md
     │   └── audit-log.sh                   non-blocking record of every tool call
@@ -82,7 +83,7 @@ Copy `CLAUDE.md`, `PROCESS.md`, and `.claude/` into your project root. Make the 
 chmod +x .claude/hooks/*.sh .claude/statusline/*.sh
 ```
 
-Merge this kit's `.gitignore` entries into your project's `.gitignore`. You will need `jq`, `git`, and `gh` available locally. Restart Claude Code.
+Merge this kit's `.gitignore` entries into your project's `.gitignore`. You will need `jq`, `python3`, `git`, and `gh` available locally. Restart Claude Code.
 
 Inside the agent-dev-container, the helper `install-kit-here` performs the copy and the chmod for you; see `.devcontainer/README.md`.
 
