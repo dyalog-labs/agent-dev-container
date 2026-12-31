@@ -106,11 +106,24 @@ if echo "$command" | grep -qE '(^|[[:space:];&|])git[[:space:]]+add([[:space:]]+
   block "git add :/ uses pathspec magic to stage from the repo root. Stage each changed file by path."
 fi
 
+# Blocks 3b, 10 and 11 depend on the role of a word in the command: `.env` can
+# be a file, a search pattern or part of a message. check-command-files.py
+# splits the command into words and prints the first violation, if there is one.
+# It runs only if the command contains a name that it looks for, and a command
+# that it cannot check is blocked.
+violation=""
+checked_names='\.(env|mcp|git|claude|ssh|gnupg|aws|config|netrc|npmrc|pgpass|pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa|dsa)|CLAUDE\.local|commit'
+if grep -qE "$checked_names" <<< "$command"; then
+  violation=$(printf '%s' "$command" | python3 -I "$(dirname "${BASH_SOURCE[0]}")/check-command-files.py" 2>/dev/null) \
+    || block "Command mentions git commit or a protected name, and check-command-files.py could not check it. It needs python3."
+fi
+
 # 3b. git commit -a / --all. Same problem as `git add -A`: silently picks up
 # every modified tracked file, including ones unrelated to the issue.
-# Allowed: git commit -m "..." (with explicit prior `git add <paths>`)
-# Blocked: git commit -a, git commit --all, git commit -am "...", git commit -ma "..."
-if echo "$command" | grep -qE '(^|[[:space:];&|])git[[:space:]]+commit[[:space:]].*(--all([[:space:]]|$)|-[a-zA-Z]*a[a-zA-Z]*([[:space:]]|$))'; then
+# Allowed: git commit -m "..." (with explicit prior `git add <paths>`),
+#          git commit --amend
+# Blocked: git commit -a, git commit --all, git commit -am "..."
+if [[ "$violation" == commit-all ]]; then
   block "git commit -a / --all bypasses the staging step and commits every modified tracked file. Stage changed files individually with 'git add <path>', then commit."
 fi
 
@@ -161,12 +174,10 @@ fi
 
 # 10. Writing to protected paths through Bash. protect-paths.sh guards the
 # Edit/Write/MultiEdit tools; this closes the Bash side (redirects, tee, sed -i,
-# dd, cp/mv/ln into place). Fires only when a command both references a
-# protected path AND writes. Reads of secret paths are handled by
-# protect-reads.sh on the Read tool and by block 11 below for Bash.
-protected_path='(^|[^[:alnum:]_./])\.env([^[:alnum:]_]|$)|(^|[^[:alnum:]_./])\.mcp\.json([^[:alnum:]_]|$)|(^|[^[:alnum:]_./])\.git/|\.claude/(hooks|statusline)/|\.claude/settings(\.local)?\.json|(\.ssh|\.gnupg|\.aws|\.config/gcloud)/'
-write_op='>>?|(^|[[:space:];&|])(tee|dd|truncate|install)([[:space:]]|$)|(^|[[:space:];&|])sed[[:space:]]+[^|;&]*-i|(^|[[:space:];&|])(cp|mv|ln)([[:space:]]|$)'
-if echo "$command" | grep -qE "$protected_path" && echo "$command" | grep -qE "$write_op"; then
+# dd, cp/mv/ln into place). Fires only when a protected path is an operand of
+# such a command or the target of a redirect. Reads of secret paths are handled
+# by protect-reads.sh on the Read tool and by block 11 below for Bash.
+if [[ "$violation" == write ]]; then
   block "Command writes to a protected path (.env, .git/, .claude/ hooks, statusline, settings, .mcp.json, or a credential directory). These are edited by humans out-of-band, not by an agent or a shell redirect. If the user genuinely wants this change, they make it themselves."
 fi
 
@@ -175,14 +186,9 @@ fi
 # files). Scoped to secrets only, so non-secret protected paths stay readable
 # (cat .claude/settings.json, cat .git/config). Template env files are not
 # secrets and are exempted (.env.example, .env.sample, .env.template, .env.dist).
-# Writes are block 10; a read piped to a write (grep x .env > out) is caught
-# there. Interpreter-based reads (python -c, here-strings) are out of scope by
+# Interpreter-based reads (python -c, awk and sed scripts) are out of scope by
 # the same reasoning as the rest of the deny-list: the container is the boundary.
-reader='(^|[[:space:];&|()])(cat|tac|nl|head|tail|less|more|view|bat|batcat|grep|egrep|fgrep|rg|ag|awk|gawk|sed|cut|od|xxd|hexdump|strings|base64|base32|sort|uniq|rev|wc|cmp|diff|tr)([[:space:]]|$)'
-# Neutralise template env filenames so they are not treated as secrets.
-scan=$(echo "$command" | sed -E 's/(^|[^[:alnum:]_./-])\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|dist)([^[:alnum:]_]|$)/\1ENVTPL\4/g')
-secret_read='(^|[^[:alnum:]_./-])\.env([^[:alnum:]_]|$)|(\.ssh|\.gnupg|\.aws|\.config/gcloud)/|(^|[^[:alnum:]_./-])(\.netrc|\.npmrc|\.pgpass|id_rsa|id_ed25519|id_ecdsa|id_dsa)([^[:alnum:]_]|$)|\.(pem|key|p12|pfx)([^[:alnum:]_]|$)|(^|[^[:alnum:]_./-])CLAUDE\.local\.md([^[:alnum:]_]|$)'
-if echo "$command" | grep -qE "$reader" && echo "$scan" | grep -qE "$secret_read"; then
+if [[ "$violation" == read ]]; then
   block "Command reads a secret file (.env, a private key, or a credential file) through Bash. Reading secrets is off-limits regardless of tooling. If the user genuinely needs the contents, they read it themselves."
 fi
 

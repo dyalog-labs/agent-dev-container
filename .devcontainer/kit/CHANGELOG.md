@@ -2,6 +2,13 @@
 
 All notable changes to the kit are recorded here. Versions follow [Semantic Versioning](https://semver.org/): MAJOR for breaking changes to the workflow or command contracts, MINOR for new commands or hooks, PATCH for fixes that don't change behaviour. While the kit is on `0.x`, expect breaking changes between minor versions.
 
+## [Unreleased]
+
+### Fixed
+
+- `block-dangerous-bash.sh` no longer blocks commands that only mention a protected name. The rules for reads, writes and `git commit -a` look at the words of the command instead of its text: search patterns, messages and here-documents are ignored, and `-a` counts only among the options of `git commit` itself, so `git commit --amend` works. The new `check-command-files.py` next to the hook does this and needs `python3`.
+- `block-dangerous-bash.sh` blocks reads and writes of a protected file in another directory (`cat app/.env`), and in code passed to `bash -c`.
+
 ## [0.8.0] - 2026-11-20
 
 ### Changed
