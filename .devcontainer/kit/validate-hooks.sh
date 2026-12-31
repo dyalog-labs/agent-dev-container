@@ -35,6 +35,8 @@ expect() {
 }
 
 bash_json() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1"; }
+# cmd_json JSON-encodes its argument, so it accepts quotes and newlines.
+cmd_json() { jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}'; }
 path_json() { printf '{"tool_name":"%s","tool_input":{"file_path":"%s"}}' "$1" "$2"; }
 
 echo "Validating hooks in: $HOOKS_DIR"
@@ -79,6 +81,44 @@ expect "$bash_hook" 0 "$(bash_json 'go test -run TestFoo ./...')"              "
 # block-dangerous-bash.sh: regressions (pre-existing rules still fire)
 expect "$bash_hook" 2 "$(bash_json 'git push --force origin main')"            "bash: force-push still blocked"
 expect "$bash_hook" 2 "$(bash_json 'sudo rm -rf /tmp/x')"                      "bash: sudo still blocked"
+
+# block-dangerous-bash.sh: text that is not a file operand is allowed
+expect "$bash_hook" 0 "$(cmd_json "grep -n 'e.key ===' src/app.js")"           "bash: .key property in a grep pattern allowed"
+expect "$bash_hook" 0 "$(cmd_json "sed -i 's/e.key/e.code/' src/app.js")"      "bash: .key property in a sed script allowed"
+expect "$bash_hook" 0 "$(cmd_json "node -e \"if (e.key === 'Enter') f()\" | head")" "bash: .key property in inline code allowed"
+expect "$bash_hook" 0 "$(cmd_json $'python3 - <<\'EOF\'\ns = "if (e.key === \'Enter\')"\nEOF\ncat src/app.js')" "bash: .key property in a here-document allowed"
+expect "$bash_hook" 0 "$(cmd_json "grep -rn '\.env' src > /tmp/out")"          "bash: .env in a grep pattern allowed"
+expect "$bash_hook" 0 "$(cmd_json "grep -rn '.git/' docs > /tmp/out")"         "bash: .git/ in a grep pattern with redirect allowed"
+expect "$bash_hook" 0 "$(cmd_json "echo 'see .claude/hooks/ for details' > notes.md")" "bash: .claude/hooks/ in an echoed string allowed"
+expect "$bash_hook" 0 "$(cmd_json $'cat > notes.md <<\'EOF\'\nCopy .env.example to .env\nEOF')" "bash: .env in a here-document allowed"
+expect "$bash_hook" 0 "$(cmd_json 'cat .git/config 2>/dev/null')"              "bash: read .git/config with stderr discarded allowed"
+
+# block-dangerous-bash.sh: secrets and protected paths stay blocked in every
+# position where a command takes a file or runs nested code
+expect "$bash_hook" 2 "$(cmd_json 'cat "server.key"')"                         "bash: quoted key file blocked"
+expect "$bash_hook" 2 "$(cmd_json "grep -e KEY .env")"                         "bash: grep -e PATTERN on .env blocked"
+expect "$bash_hook" 2 "$(cmd_json "sed 's/a/b/' .env")"                        "bash: sed script on .env blocked"
+expect "$bash_hook" 2 "$(cmd_json 'cat < .env')"                               "bash: input redirect from .env blocked"
+expect "$bash_hook" 2 "$(cmd_json 'cp .env /tmp/out')"                         "bash: cp from .env blocked"
+expect "$bash_hook" 2 "$(cmd_json $'cat \\\n  .env')"                          "bash: .env after a line continuation blocked"
+expect "$bash_hook" 2 "$(cmd_json 'echo "$(cat .env)"')"                       "bash: .env in a quoted command substitution blocked"
+expect "$bash_hook" 2 "$(cmd_json 'bash -c "cat .env"')"                       "bash: .env in bash -c blocked"
+expect "$bash_hook" 2 "$(cmd_json $'bash <<\'EOF\'\ncat .env\nEOF')"           "bash: .env in a here-document run by bash blocked"
+expect "$bash_hook" 2 "$(cmd_json $'cat <<EOF\n$(cat .env)\nEOF')"             "bash: command substitution in an unquoted here-document blocked"
+expect "$bash_hook" 2 "$(cmd_json $'cat <<\'EOF\' > .env\nA=1\nEOF')"          "bash: here-document written to .env blocked"
+expect "$bash_hook" 2 "$(cmd_json 'echo .env | xargs cat')"                    "bash: .env through xargs blocked"
+expect "$bash_hook" 2 "$(cmd_json 'find . -name .env -exec cat {} +')"         "bash: .env through find -exec blocked"
+
+# block-dangerous-bash.sh: git commit -a (block 3b)
+expect "$bash_hook" 0 "$(cmd_json 'git commit --amend --no-edit')"             "bash: git commit --amend allowed"
+expect "$bash_hook" 0 "$(cmd_json 'git commit -m "Add x" && ls -a')"           "bash: -a of a later command allowed"
+expect "$bash_hook" 0 "$(cmd_json 'git commit -m "Explain the -a option"')"    "bash: -a in a commit message allowed"
+expect "$bash_hook" 0 "$(cmd_json $'git commit -m "$(cat <<\'EOF\'\nExplain the -a option\nEOF\n)"')" "bash: -a in a here-document commit message allowed"
+expect "$bash_hook" 2 "$(cmd_json 'git commit -am "Add x"')"                   "bash: git commit -am blocked"
+expect "$bash_hook" 2 "$(cmd_json 'git commit -m "Add x" -a')"                 "bash: git commit with trailing -a blocked"
+expect "$bash_hook" 2 "$(cmd_json 'git commit --all -m "Add x"')"              "bash: git commit --all blocked"
+expect "$bash_hook" 2 "$(cmd_json 'git commit --amend -a --no-edit')"          "bash: git commit --amend -a blocked"
+expect "$bash_hook" 2 "$(cmd_json 'git add x && git commit -a -m "Add x"')"    "bash: git commit -a after another command blocked"
 
 # protect-paths.sh: new and regression
 expect "$paths_hook" 2 "$(path_json Write .claude/settings.local.json)"        "paths: settings.local.json blocked"
